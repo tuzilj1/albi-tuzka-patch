@@ -1,0 +1,17 @@
+.DS_Store
+._*
+__pycache__/
+*.bak
+
+# cizí repozitáře
+albituzka/
+Albi_tuzka/
+
+# generované / pracovní
+dis/
+work_*/
+fw.txt
+
+# rozbalené části firmwaru (vygeneruje fw_cutter)
+fw2/*
+!fw2/updatea.chp
