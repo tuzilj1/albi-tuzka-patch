@@ -22,14 +22,18 @@ Základ: oficiální `updateA.chp`, verze ZC-p20115V01,20240530V023, md5 8c693d1
 | hlasitost_3 | 3 | 1c463f36ba69efd66d8394191024809c |
 | hlasitost_3_opakovani | 3, tlačítko Opakování funguje | abe53d82c397e3b2d6ddf295204064e4 |
 | hlasitost_3_opakovani_bez_zvuku_vypnuti | jako výše + bez zvuku při vypnutí | 6c4f2e320193d401d07c8d69e3d6d3ca |
-| **hlasitost_3_opakovani_tichy** | jako výše + bez zvuku při vypnutí i bez varování při nečinnosti | dbf9a12a2239a15f3be874576cb1af4b |
+| **hlasitost_3_opakovani_tichy** | jako výše + bez zvuku při vypnutí, varování při nečinnosti vůbec nenastane | a5208a5f1600e07e2ccf7ce576b9cd56 |
 
 Ztlumení zvuků (`--mute-poweroff`, `--mute-idle-warning`): položka tabulky zvuků mp3tbl1 (3.bin+0x30400)
 se přepíše na FFFFFFFF/FFFFFFFF (= „zvuk neexistuje“, firmware ho nepřehraje, @0x424a68).
 - `--mute-poweroff`: položka 1 (systémový zvuk 0x01), hraje se při vypnutí tlačítkem i automatickém vypnutí.
   Tužka se pak vypne hned, bez zvuku.
 - `--mute-idle-warning`: položka 15 (systémový zvuk 0x10), varování při nečinnosti před automatickým vypnutím.
-  Kniha v režimu kvízu může mít vlastní hlášku nečinnosti v BNL – ta zůstává.
+  Samo nestačí: v kvízu/hře kniha přehraje vlastní hlášku nečinnosti z BNL (ověřeno na tužce 2026-12-02).
+- `--disable-idle-warning`: čas varování 3.bin+0x30202 = 0x7FFF s (továrně 120 s), tedy víc než
+  automatické vypnutí (0x30200 = 360 s). Stav varování (runlevel 1) nikdy nenastane, takže nezazní
+  ani systémový zvuk, ani hláška z knihy. Automatické vypnutí po 360 s nečinnosti funguje dál.
+- Předchozí verze varianty `tichy` (md5 dbf9a12a2239a15f3be874576cb1af4b) měla jen `--mute-idle-warning`.
 
 Varianta `hlasitost_3_opakovani` (`--keep-repeat`): krátký stisk Opakování = původní 0x81 (zopakuje poslední zvuk);
 dlouhý stisk = nic, kromě sloupce 5 (stav kvízu/hry v knize), kde zůstává původní 0xE6 = únik z kvízu

@@ -35,13 +35,23 @@ Layout (file offsets; 3.bin starts at word ptr hdr[0xA8] -> file 0x2DCA00):
       ids < 0x32 go straight to 3.bin (fw_config_30204 = 0x97 has bit 0x02
       set, @0x4211c8), so books cannot override these two.
 
+  3.bin+0x30200/1 (0x30CC00): LE word, auto power-off after N s idle (0x0168)
+  3.bin+0x30202/3 (0x30CC02): LE word, inactivity warning after N s idle (0x0078)
+      read_fw_configuration() @0x4201ed; check_inactivity_timer() @0x427775
+      enters runlevel 1 (warning) when timer >= value. Runlevel 1 plays
+      either the book's BNL quiz-inactivity sound (play_sound_0x58 @0x424dc7,
+      when book_ctx[8] & 8) or sysid 0x10 -> muting mp3tbl1 is not enough.
+      --disable-idle-warning sets 0x7FFF (> power-off time, bit 15 must stay
+      clear: it marks the timer as stopped), so runlevel 1 is never reached
+      and power-off (check_poweroff_timer @0x427903) runs unchanged.
+
 Volume semantics: Set_user_volume_to_DAC_volume_stk @0x427727 uses
 tbl_dac_volume_values[15 - level]; volume_increase treats 15 as max, so
 level 0 = quietest, 15 = loudest. Factory default = 4.
 
 Usage: python3 -I patch_buttons.py IN.chp OUT.chp [--volume N]
        [--volume-mask HEX] [--keep-power-mp3] [--keep-repeat]
-       [--mute-poweroff] [--mute-idle-warning] [--no-fix-header] [--force]
+       [--mute-poweroff] [--mute-idle-warning] [--disable-idle-warning] [--no-fix-header] [--force]
 """
 import argparse
 import hashlib
@@ -72,6 +82,7 @@ EXPECTED = [
 ] + [(FF16, FF16)] * 4
 # 3.bin+0x30200..0x3020F as found in the original
 EXPECTED_CFG = bytes.fromhex("68017800970000 04 ffff 0000 0403 0005".replace(" ", ""))
+IDLE_WARN_OFF = 0x7FFF
 MP3TBL1_REL = 0x30400
 # entry index -> (description, original offset, original length)
 MUTE_ENTRIES = {
@@ -101,6 +112,8 @@ def dump(buf, tbl, cfg, title):
             print("  %02x  %s " % (i, lbl) + " ".join("%02x" % x for x in row)
                   + ("   " + NAMES[i] if k == 0 else ""))
     print("  config 3bin/30200: " + buf[cfg:cfg + 16].hex(" "))
+    print("  auto power-off (30200) = %d s, idle warning (30202) = %d s"
+          % struct.unpack_from("<HH", buf, cfg))
     print("  power-on volume (30207) = %d, volume mask (30208 LE) = 0x%04X"
           % (buf[cfg + 7], struct.unpack_from("<H", buf, cfg + 8)[0]))
 
@@ -125,6 +138,9 @@ def main():
     ap.add_argument("--mute-idle-warning", action="store_true",
                     help="silence the inactivity warning before auto power-off "
                          "(mp3tbl1 entry 15 = FFFFFFFF/FFFFFFFF)")
+    ap.add_argument("--disable-idle-warning", action="store_true",
+                    help="never enter the inactivity warning (3bin/30202 = 0x7FFF s); "
+                         "also silences the book's own quiz-inactivity sound")
     ap.add_argument("--no-fix-header", action="store_true",
                     help="do not recompute header dword 0xB0 (byte sum)")
     ap.add_argument("--force", action="store_true",
@@ -212,6 +228,8 @@ def main():
     buf[cfg + 7] = a.volume
     if a.volume_mask is not None:
         struct.pack_into("<H", buf, cfg + 8, a.volume_mask)
+    if a.disable_idle_warning:
+        struct.pack_into("<H", buf, cfg + 2, IDLE_WARN_OFF)
 
     for n in mute:
         buf[mp3t + n * 8: mp3t + n * 8 + 8] = b"\xff" * 8
@@ -223,7 +241,7 @@ def main():
 
     changed = [i for i in range(len(orig)) if orig[i] != buf[i]]
     allowed_tbl = range(tbl, tbl + ROWS * ROWLEN)
-    allowed_cfg = range(cfg + 7, cfg + 10)
+    allowed_cfg = list(range(cfg + 7, cfg + 10)) + list(range(cfg + 2, cfg + 4))
     allowed_hdr = range(HDR_SUM, HDR_SUM + 4)
     allowed_mp3 = set()
     for n in mute:
@@ -243,6 +261,9 @@ def main():
         exp_long = bytearray(b"\xff" * 16); exp_long[5] = 0xE6
         assert buf[r3 + 16: r3 + 32] == exp_long
     assert buf[cfg + 7] == a.volume
+    assert struct.unpack_from("<H", buf, cfg + 2)[0] == (
+        IDLE_WARN_OFF if a.disable_idle_warning else 0x0078)
+    assert buf[cfg:cfg + 2] == orig[cfg:cfg + 2], "power-off time changed!"
     if a.volume_mask is None:
         assert buf[cfg + 8:cfg + 10] == orig[cfg + 8:cfg + 10]
     for n in MUTE_ENTRIES:
@@ -260,7 +281,8 @@ def main():
             c = (i - tbl) % ROWLEN
             where = "row %d (%s) %s mode %d" % (r, NAMES[r], "short" if c < 16 else "long", c % 16)
         elif i in allowed_cfg:
-            where = {7: "3bin/30207 power-on volume", 8: "3bin/30208 volume mask lo",
+            where = {2: "3bin/30202 idle warning time lo", 3: "3bin/30202 idle warning time hi",
+                     7: "3bin/30207 power-on volume", 8: "3bin/30208 volume mask lo",
                      9: "3bin/30209 volume mask hi"}[i - cfg]
         elif i in allowed_mp3:
             n = (i - mp3t) // 8

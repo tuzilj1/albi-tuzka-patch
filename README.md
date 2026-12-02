@@ -8,10 +8,10 @@ Datový patch oficiálního firmwaru Albi tužky 2.0 (USB-C, Sonix SN95302), kte
 - vypne tlačítka **+** a **−** (krátký i dlouhý stisk),
 - u **vypínače** zruší krátký stisk (MP3), dlouhý stisk dál vypíná,
 - volitelně ponechá tlačítko **Opakování** (`--keep-repeat`),
-- volitelně ztlumí **zvuk při vypnutí** (`--mute-poweroff`) a **varování při nečinnosti** (`--mute-idle-warning`),
+- volitelně ztlumí **zvuk při vypnutí** (`--mute-poweroff`) a **varování při nečinnosti** (`--disable-idle-warning`, příp. jen systémový zvuk `--mute-idle-warning`),
 - nastaví **výchozí hlasitost** po zapnutí a **zamkne ji** maskou povolených úrovní (ani ikony v knihách ji nezmění).
 
-Mění se jen data v 3.bin (tabulka tlačítek `3.bin+0x30000`, konfigurace `3.bin+0x30207..0x30209`) volitelně položky 1 a 15 tabulky zvuků `3.bin+0x30400` a bajtový součet v hlavičce `0xB0`.
+Mění se jen data v 3.bin (tabulka tlačítek `3.bin+0x30000`, konfigurace `3.bin+0x30202..0x30209`) volitelně položky 1 a 15 tabulky zvuků `3.bin+0x30400` a bajtový součet v hlavičce `0xB0`.
 Kód (PRAM) zůstává beze změny, jeho checksum sedí.
 
 ## Struktura
