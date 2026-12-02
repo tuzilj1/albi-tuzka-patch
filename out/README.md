@@ -23,6 +23,7 @@ Základ: oficiální `updateA.chp`, verze ZC-p20115V01,20240530V023, md5 8c693d1
 | hlasitost_3_opakovani | 3, tlačítko Opakování funguje | abe53d82c397e3b2d6ddf295204064e4 |
 | hlasitost_3_opakovani_bez_zvuku_vypnuti | jako výše + bez zvuku při vypnutí | 6c4f2e320193d401d07c8d69e3d6d3ca |
 | **hlasitost_3_opakovani_tichy** | jako výše + bez zvuku při vypnutí, varování při nečinnosti vůbec nenastane | a5208a5f1600e07e2ccf7ce576b9cd56 |
+| hlasitost_3_opakovani_tichy_bez_loga | jako `tichy` + nesvítí logo | 2c4e5045e05f3787e841ffb0b0dd9fe9 |
 
 Ztlumení zvuků (`--mute-poweroff`, `--mute-idle-warning`): položka tabulky zvuků mp3tbl1 (3.bin+0x30400)
 se přepíše na FFFFFFFF/FFFFFFFF (= „zvuk neexistuje“, firmware ho nepřehraje, @0x424a68).
@@ -41,6 +42,15 @@ dlouhý stisk = nic, kromě sloupce 5 (stav kvízu/hry v knize), kde zůstává 
 
 Vyrobeno skriptem `tools/patch_buttons.py`:
 `python3 -I patch_buttons.py ~/albi/fw2/updatea.chp OUT/updateA.chp --volume L --volume-mask <1<<L hex>`
+
+Logo (`--logo-off`, první změna kódu, ne jen dat): logo svítí z pinu P3.13 (zapne se při startu,
+při slabé baterii bliká, při vypnutí zhasne). Na 3 místech v kódu (0x427DDC, 0x42831A, 0x4272DB)
+se „zapni P3.13“ (BSET.13) změní na „vypni“ (BCLR.13). Místa leží mimo PRAM, takže kontrolní součet
+PRAM (hlavička 0x116), který bootloader ověřuje, zůstává stejný.
+- Že P3.13 je logo, je odvozeno z kódu a poznámek k HW, na tužce neověřeno.
+- Neupraveno: místo v PRAM 0x005CA9 (odchod z režimu USB). Po odpojení USB může logo znovu
+  svítit až do vypnutí tužky.
+- Bez loga nejde poznat, že je tužka zapnutá; slabá baterie se už neohlásí blikáním.
 
 ## Nahrání
 1. Tužku nabít. (Doporučeno: předem zálohovat SPI flash Winbond 25Q32 programátorem CH341A + klip SOIC-8.)

@@ -45,13 +45,26 @@ Layout (file offsets; 3.bin starts at word ptr hdr[0xA8] -> file 0x2DCA00):
       clear: it marks the timer as stopped), so runlevel 1 is never reached
       and power-off (check_poweroff_timer @0x427903) runs unchanged.
 
+  Logo LED (--logo-off): port P3.13, active high (hw notes in mapfile:
+      "led3,4,5,6 connected together, turned on on beginning"; blinks via
+      battery warning @0x4274f4..0x427516; cleared at power-off @0x427dad).
+      Every "R0 = IO[P3]; R0 = BSET.13 R0; IO[P3] = R0" in flash-executed code
+      becomes BCLR.13 (word 0xCEAE -> 0xCEA6), so the pin stays low:
+        @0x427ddc naked_void_setup_port3_unk (boot, initial value)
+        @0x42831a naked_void_SetPort3Bit13 (main, wake, battery blink)
+        @0x4272db wake-up loop after P4.6 press
+      These are outside the PRAM image (header 0x116 checksum unchanged).
+      Not patched: PRAM @0x005ca9 (USB mode exit) - would need a PRAM
+      checksum change; LED may light after leaving USB mode until power-off.
+
 Volume semantics: Set_user_volume_to_DAC_volume_stk @0x427727 uses
 tbl_dac_volume_values[15 - level]; volume_increase treats 15 as max, so
 level 0 = quietest, 15 = loudest. Factory default = 4.
 
 Usage: python3 -I patch_buttons.py IN.chp OUT.chp [--volume N]
        [--volume-mask HEX] [--keep-power-mp3] [--keep-repeat]
-       [--mute-poweroff] [--mute-idle-warning] [--disable-idle-warning] [--no-fix-header] [--force]
+       [--mute-poweroff] [--mute-idle-warning] [--disable-idle-warning]
+       [--logo-off] [--no-fix-header] [--force]
 """
 import argparse
 import hashlib
@@ -83,6 +96,8 @@ EXPECTED = [
 # 3.bin+0x30200..0x3020F as found in the original
 EXPECTED_CFG = bytes.fromhex("68017800970000 04 ffff 0000 0403 0005".replace(" ", ""))
 IDLE_WARN_OFF = 0x7FFF
+LOGO_SITES = [0x427DDC, 0x42831A, 0x4272DB]   # word addresses of BSET.13 on P3
+P3_RD, P3_WR, BSET13, BCLR13 = 0xE6F5, 0xE2F5, 0xCEAE, 0xCEA6
 MP3TBL1_REL = 0x30400
 # entry index -> (description, original offset, original length)
 MUTE_ENTRIES = {
@@ -141,6 +156,9 @@ def main():
     ap.add_argument("--disable-idle-warning", action="store_true",
                     help="never enter the inactivity warning (3bin/30202 = 0x7FFF s); "
                          "also silences the book's own quiz-inactivity sound")
+    ap.add_argument("--logo-off", action="store_true",
+                    help="keep logo LED (P3.13) off: BSET.13 -> BCLR.13 at 3 code sites "
+                         "outside PRAM (code change, PRAM checksum unaffected)")
     ap.add_argument("--no-fix-header", action="store_true",
                     help="do not recompute header dword 0xB0 (byte sum)")
     ap.add_argument("--force", action="store_true",
@@ -213,6 +231,18 @@ def main():
                 sys.exit("ERROR: " + msg + " (use --force)")
             print("WARNING: " + msg)
 
+    logo = []
+    if a.logo_off:
+        for wa in LOGO_SITES:
+            fo = (wa - FW_BASE) * 2
+            prev, cur, nxt = struct.unpack_from("<HHH", orig, fo - 2)
+            print("logo site @0x%06X (file 0x%06X): %04x %04x %04x" % (wa, fo, prev, cur, nxt))
+            if (prev, cur, nxt) != (P3_RD, BSET13, P3_WR):
+                sys.exit("ERROR: unexpected code at logo site 0x%06X" % wa)
+            if poff <= fo < pend:
+                sys.exit("ERROR: logo site inside PRAM image")
+            logo.append(fo)
+
     dump(orig, tbl, cfg, "\nBEFORE:")
 
     buf = bytearray(orig)
@@ -233,6 +263,8 @@ def main():
 
     for n in mute:
         buf[mp3t + n * 8: mp3t + n * 8 + 8] = b"\xff" * 8
+    for fo in logo:
+        struct.pack_into("<H", buf, fo, BCLR13)
 
     if not a.no_fix_header:
         struct.pack_into("<I", buf, HDR_SUM, byte_sum_excl_hdr(buf))
@@ -248,7 +280,7 @@ def main():
         allowed_mp3.update(range(mp3t + n * 8, mp3t + n * 8 + 8))
     bad = [i for i in changed
            if i not in allowed_tbl and i not in allowed_cfg and i not in allowed_hdr
-           and i not in allowed_mp3]
+           and i not in allowed_mp3 and i not in logo]
     assert not bad, "unexpected changes at %s" % [hex(x) for x in bad]
     assert len(buf) == len(orig)
     assert buf[tbl + 16: tbl + 32] == orig[tbl + 16: tbl + 32], "power long changed!"
@@ -269,6 +301,8 @@ def main():
     for n in MUTE_ENTRIES:
         e = buf[mp3t + n * 8: mp3t + n * 8 + 8]
         assert e == (b"\xff" * 8 if n in mute else orig[mp3t + n * 8: mp3t + n * 8 + 8])
+    for fo in logo:
+        assert struct.unpack_from("<H", buf, fo)[0] == BCLR13
     ok2, _, _ = pram_checksum_ok(buf)
     assert ok2 == ok, "PRAM checksum state changed"
     if not a.no_fix_header:
@@ -284,6 +318,8 @@ def main():
             where = {2: "3bin/30202 idle warning time lo", 3: "3bin/30202 idle warning time hi",
                      7: "3bin/30207 power-on volume", 8: "3bin/30208 volume mask lo",
                      9: "3bin/30209 volume mask hi"}[i - cfg]
+        elif i in logo:
+            where = "code @0x%06X BSET.13 -> BCLR.13 (logo LED P3.13)" % (FW_BASE + i // 2)
         elif i in allowed_mp3:
             n = (i - mp3t) // 8
             where = "3bin/%05x mp3tbl1[%d] %s" % (i - base3, n, MUTE_ENTRIES[n][0])
